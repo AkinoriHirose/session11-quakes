@@ -147,9 +147,12 @@ class QuakeFeed {
   }
 }
 
-// TODO: implement the magnitude filter. null means all received earthquake events.
+// minimum == null: return every event as a new list.
+// minimum != null: keep only events whose mag is not null and mag >= minimum.
+// The input list is never modified, and the original order is kept.
 List<Quake> filterQuakes(List<Quake> events, double? minimum) {
-  return events.toList(); // Starter: ignores the threshold; tests should fail.
+  if (minimum == null) return events.toList();
+  return events.where((q) => q.mag != null && q.mag! >= minimum).toList();
 }
 
 // HTTP GET returns Future<Response>. A 200 response is only the first check.
@@ -188,6 +191,8 @@ class _FeedPageState extends State<FeedPage> {
   String _status = '取得ボタンを押してみよう';
   QuakeFeed? _feed;
   int? _receivedAt;
+  // null = all events. Kept across re-fetches; changing it never sends a request.
+  double? _minimum;
 
   Future<void> _fetch() async {
     if (_busy) return;
@@ -227,10 +232,18 @@ class _FeedPageState extends State<FeedPage> {
     });
   }
 
+  Widget _magChip(String label, double? value) => ChoiceChip(
+    label: Text(label),
+    selected: _minimum == value,
+    onSelected: (_) => setState(() => _minimum = value),
+  );
+
   @override
   Widget build(BuildContext context) {
     final feed = _feed;
-    final rows = feed?.events.take(10).toList() ?? <Quake>[];
+    // Filter the whole received list first, then take 10 for display.
+    final matched = filterQuakes(feed?.events ?? <Quake>[], _minimum);
+    final rows = matched.take(10).toList();
     return Scaffold(
       appBar: AppBar(title: const Text('第11回｜世界の地震データ')),
       body: Center(child: ConstrainedBox(
@@ -249,6 +262,15 @@ class _FeedPageState extends State<FeedPage> {
             OutlinedButton(onPressed: _busy ? null : _loadSample,
               child: const Text('模擬データで練習')),
           ]),
+          const SizedBox(height: 12),
+          const Text('表示する規模の下限'),
+          const SizedBox(height: 6),
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            _magChip('全件', null),
+            _magChip('M5.0以上', 5.0),
+            _magChip('M6.0以上', 6.0),
+            _magChip('M7.0以上', 7.0),
+          ]),
           if (_busy) const LinearProgressIndicator(),
           const SizedBox(height: 10),
           Semantics(liveRegion: true, child: Text(_status)),
@@ -260,12 +282,20 @@ class _FeedPageState extends State<FeedPage> {
                   style: const TextStyle(fontWeight: FontWeight.bold)),
                 Text('${_sample ? "模擬生成時刻" : "配信データ生成時刻"}：${jst(feed.generated)}'),
                 Text(_sample ? '端末取得時刻：なし（通信なし）' : '端末取得時刻：${jst(_receivedAt!)}'),
-                Text('受信レコード ${feed.receivedCount}件／地震 ${feed.events.length}件／表示 ${rows.length}件'),
+                Text(
+                  '受信レコード ${feed.receivedCount}件／地震 ${feed.events.length}件／'
+                  '一致 ${matched.length}件／表示 ${rows.length}件',
+                  key: const ValueKey('session11-counts')),
+                if (feed.events.isEmpty)
+                  const Text('地震イベントは0件です（取得失敗とは別）',
+                    key: ValueKey('session11-empty-feed'))
+                else if (matched.isEmpty)
+                  const Text('条件に一致する地震は0件です（取得失敗ではありません）',
+                    key: ValueKey('session11-empty-filter')),
               ],
             ))),
-            if (rows.isEmpty) const Text('地震イベントは0件です（取得失敗とは別）'),
             for (final q in rows)
-              Card(child: ExpansionTile(
+              Card(key: ValueKey(q.id), child: ExpansionTile(
                 title: Text(q.mag == null ? 'M 不明' : 'M ${q.mag!.toString()}'),
                 subtitle: Text('${q.place}\n発生時刻：${jst(q.time)}'),
                 children: [Padding(padding: const EdgeInsets.all(12), child: Column(
@@ -285,3 +315,5 @@ class _FeedPageState extends State<FeedPage> {
     );
   }
 }
+
+// END SESSION11 MAIN
